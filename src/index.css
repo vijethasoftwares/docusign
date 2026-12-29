@@ -484,6 +484,18 @@ body {
   font-size: 14.5px;
 }
 
+.doc-editable {
+  outline: 1.5px dashed rgba(223, 82, 70, 0.35);
+  border-radius: 4px;
+  padding: 2px 4px;
+  cursor: text;
+}
+
+.doc-editable:focus {
+  outline: 2px solid var(--accent-green);
+  background: #fffdfb;
+}
+
 .doc-header {
   display: flex;
   justify-content: space-between;

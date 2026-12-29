@@ -91,6 +91,7 @@ export default function App() {
   const [openRegDetails, setOpenRegDetails] = useState(false);
   const [openVijethaDetails, setOpenVijethaDetails] = useState(false);
   const [activeSection, setActiveSection] = useState(1);
+  const [isEditingDoc, setIsEditingDoc] = useState(false);
 
   const [sending, setSending] = useState(false);
   const [sendResult, setSendResult] = useState(null);
@@ -843,6 +844,19 @@ export default function App() {
                     SIGNED
                   </span>
                 )}
+                <button
+                  type="button"
+                  className="btn-outline"
+                  onClick={() => setIsEditingDoc((v) => !v)}
+                  style={{
+                    padding: '4px 10px',
+                    fontSize: 12,
+                    borderColor: isEditingDoc ? '#df5246' : undefined,
+                    color: isEditingDoc ? '#df5246' : undefined,
+                  }}
+                >
+                  {isEditingDoc ? 'Done editing' : 'Edit text directly'}
+                </button>
               </div>
               <div className="preview-pagination">
                 <button
@@ -891,14 +905,24 @@ export default function App() {
                   {sec.blocks.map((block, idx) => {
                     if (block.type === 'h2') {
                       return (
-                        <h2 key={idx} className="doc-h2">
+                        <h2
+                          key={idx}
+                          className={`doc-h2 ${isEditingDoc ? 'doc-editable' : ''}`}
+                          contentEditable={isEditingDoc}
+                          suppressContentEditableWarning
+                        >
                           {block.text}
                         </h2>
                       );
                     }
                     if (block.type === 'p') {
                       return (
-                        <p key={idx} className="doc-p">
+                        <p
+                          key={idx}
+                          className={`doc-p ${isEditingDoc ? 'doc-editable' : ''}`}
+                          contentEditable={isEditingDoc}
+                          suppressContentEditableWarning
+                        >
                           {block.parts.map((part, pIdx) => (
                             <RenderPart key={pIdx} part={part} />
                           ))}
