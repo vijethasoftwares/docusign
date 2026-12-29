@@ -14,6 +14,7 @@ const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
 const DATA_DIR = path.join(ROOT_DIR, 'data');
 const DB_FILE = path.join(DATA_DIR, 'contracts.json');
+const FOLDERS_FILE = path.join(DATA_DIR, 'folders.json');
 const DIST_DIR = path.join(ROOT_DIR, 'dist');
 
 if (!fs.existsSync(DATA_DIR)) {
@@ -21,6 +22,24 @@ if (!fs.existsSync(DATA_DIR)) {
 }
 if (!fs.existsSync(DB_FILE)) {
   fs.writeFileSync(DB_FILE, JSON.stringify([], null, 2));
+}
+if (!fs.existsSync(FOLDERS_FILE)) {
+  fs.writeFileSync(
+    FOLDERS_FILE,
+    JSON.stringify(['Egocentric', 'Call Center OTS', 'Healthcare NDA'], null, 2)
+  );
+}
+
+function readFolders() {
+  try {
+    return JSON.parse(fs.readFileSync(FOLDERS_FILE, 'utf-8'));
+  } catch {
+    return ['Egocentric', 'Call Center OTS', 'Healthcare NDA'];
+  }
+}
+
+function writeFolders(folders) {
+  fs.writeFileSync(FOLDERS_FILE, JSON.stringify(folders, null, 2));
 }
 
 function readContracts() {
@@ -40,6 +59,23 @@ const app = express();
 app.use(cors());
 app.use(express.json({ limit: '10mb' }));
 
+// List folders
+app.get('/api/folders', (req, res) => {
+  res.json(readFolders());
+});
+
+// Create folder
+app.post('/api/folders', (req, res) => {
+  const name = (req.body?.name || '').trim();
+  if (!name) return res.status(400).json({ error: 'Folder name is required' });
+  const folders = readFolders();
+  if (!folders.includes(name)) {
+    folders.push(name);
+    writeFolders(folders);
+  }
+  res.status(201).json(folders);
+});
+
 // List all contracts
 app.get('/api/contracts', (req, res) => {
   const contracts = readContracts();
@@ -48,7 +84,7 @@ app.get('/api/contracts', (req, res) => {
 
 // Create or update a contract
 app.post('/api/contracts', (req, res) => {
-  const { id, agreementType, formData } = req.body;
+  const { id, agreementType, folder, formData } = req.body;
   const contracts = readContracts();
   const now = new Date().toISOString();
 
@@ -58,6 +94,7 @@ app.post('/api/contracts', (req, res) => {
       contracts[idx] = {
         ...contracts[idx],
         agreementType: agreementType || contracts[idx].agreementType,
+        folder: folder || contracts[idx].folder || 'Egocentric',
         formData: formData || contracts[idx].formData,
         updatedAt: now,
       };
@@ -69,6 +106,7 @@ app.post('/api/contracts', (req, res) => {
   const newContract = {
     id: crypto.randomUUID(),
     agreementType: agreementType || 'nda',
+    folder: folder || 'Egocentric',
     formData: formData || {},
     status: 'draft',
     signToken: null,
@@ -210,6 +248,56 @@ app.post('/api/sign/:token', (req, res) => {
     signerDate: signerDate || new Date().toLocaleDateString('en-IN'),
   };
   writeContracts(contracts);
+
+  // Notify CSO & CEO with a copy of the signed contract link
+  if (process.env.SMTP_USER && process.env.SMTP_PASS && process.env.SMTP_USER !== 'your-email@gmail.com') {
+    try {
+      const transporter = nodemailer.createTransport({
+        host: process.env.SMTP_HOST || 'smtp.gmail.com',
+        port: Number(process.env.SMTP_PORT) || 587,
+        secure: process.env.SMTP_SECURE === 'true',
+        auth: {
+          user: process.env.SMTP_USER,
+          pass: process.env.SMTP_PASS,
+        },
+      });
+      const appUrl = process.env.APP_URL || `${req.protocol}://${req.get('host')}`;
+      const signedUrl = `${appUrl}/sign/${contracts[idx].signToken}`;
+      const vendorName = contracts[idx].formData?.legalName || 'Vendor';
+      const folderName = contracts[idx].folder || 'General';
+      const docTitle =
+        contracts[idx].agreementType === 'dataSupply'
+          ? 'Egocentric Data Supply Agreement'
+          : 'Mutual Confidentiality and Nondisclosure Agreement';
+
+      await transporter.sendMail({
+        from: process.env.SMTP_FROM || process.env.SMTP_USER,
+        to: 'cso@vijethasoftwares.com, ceo@vijethasoftwares.com',
+        subject: `Signed Copy: ${docTitle} — ${vendorName} (${folderName})`,
+        html: `
+          <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #1a1d1a;">
+            <div style="background: #12382b; color: #fff; padding: 18px 24px; border-radius: 8px 8px 0 0;">
+              <h2 style="margin: 0; font-size: 18px;">Vijetha Softwares — Signed Contract Copy</h2>
+            </div>
+            <div style="border: 1px solid #e5e3dc; border-top: none; padding: 24px; border-radius: 0 0 8px 8px;">
+              <p><strong>${vendorName}</strong> has signed the <strong>${docTitle}</strong>.</p>
+              <p><strong>Folder:</strong> ${folderName}<br/>
+              <strong>Signatory:</strong> ${signerName} (${signerCapacity || 'N/A'})<br/>
+              <strong>Signed at:</strong> ${now}</p>
+              <p style="margin: 24px 0;">
+                <a href="${signedUrl}" style="background: #144d39; color: #ffffff; padding: 12px 22px; text-decoration: none; border-radius: 6px; font-weight: 600; display: inline-block;">
+                  View &amp; Print Signed Contract
+                </a>
+              </p>
+            </div>
+          </div>
+        `,
+      });
+    } catch (err) {
+      console.error('Failed to send signed copy to CSO/CEO:', err.message);
+    }
+  }
+
   res.json(contracts[idx]);
 });
 

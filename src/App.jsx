@@ -79,6 +79,9 @@ export default function App() {
   }
 
   const [agreementType, setAgreementType] = useState('nda');
+  const [folders, setFolders] = useState(['Egocentric', 'Call Center OTS', 'Healthcare NDA']);
+  const [selectedFolder, setSelectedFolder] = useState('Egocentric');
+  const [activeFolderFilter, setActiveFolderFilter] = useState('All');
   const [formData, setFormData] = useState(INITIAL_FORM);
   const [currentContractId, setCurrentContractId] = useState(null);
   const [currentStatus, setCurrentStatus] = useState('draft');
@@ -102,14 +105,38 @@ export default function App() {
 
   const fetchContracts = async () => {
     try {
-      const res = await fetch('/api/contracts');
-      if (res.ok) {
-        const list = await res.json();
-        setSavedContracts(list);
+      const [cRes, fRes] = await Promise.all([fetch('/api/contracts'), fetch('/api/folders')]);
+      if (cRes.ok) {
+        setSavedContracts(await cRes.json());
+      }
+      if (fRes.ok) {
+        setFolders(await fRes.json());
       }
     } catch {
       // Backend might not be running in static-only preview
     }
+  };
+
+  const handleCreateFolder = async () => {
+    const name = window.prompt('Enter new folder name (e.g. Call Center OTS):');
+    if (!name || !name.trim()) return;
+    const trimmed = name.trim();
+    try {
+      const res = await fetch('/api/folders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: trimmed }),
+      });
+      if (res.ok) {
+        const updated = await res.json();
+        setFolders(updated);
+      } else {
+        setFolders((prev) => (prev.includes(trimmed) ? prev : [...prev, trimmed]));
+      }
+    } catch {
+      setFolders((prev) => (prev.includes(trimmed) ? prev : [...prev, trimmed]));
+    }
+    setSelectedFolder(trimmed);
   };
 
   useEffect(() => {
@@ -142,6 +169,7 @@ export default function App() {
   const handleLoadContract = (c) => {
     setCurrentContractId(c.id);
     setAgreementType(c.agreementType || 'nda');
+    setSelectedFolder(c.folder || 'Egocentric');
     setFormData({ ...INITIAL_FORM, ...(c.formData || {}) });
     setCurrentStatus(c.status || 'draft');
     setSignatureData(c.signatureData || null);
@@ -164,6 +192,7 @@ export default function App() {
       body: JSON.stringify({
         id: currentContractId,
         agreementType,
+        folder: selectedFolder,
         formData,
       }),
     });
@@ -275,8 +304,28 @@ export default function App() {
           }}
         >
           <div style={{ maxWidth: 1360, margin: '0 auto' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 10 }}>
-              <strong style={{ fontSize: 14 }}>Saved Vendor Contracts</strong>
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 10, alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <strong style={{ fontSize: 14, marginRight: 6 }}>Saved Vendor Contracts</strong>
+                {['All', ...folders].map((f) => (
+                  <button
+                    key={f}
+                    type="button"
+                    onClick={() => setActiveFolderFilter(f)}
+                    style={{
+                      padding: '4px 10px',
+                      borderRadius: 14,
+                      fontSize: 12,
+                      border: activeFolderFilter === f ? '1px solid #144d39' : '1px solid #e5e3dc',
+                      background: activeFolderFilter === f ? '#144d39' : '#fff',
+                      color: activeFolderFilter === f ? '#fff' : '#5c615c',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {f}
+                  </button>
+                ))}
+              </div>
               <button
                 type="button"
                 onClick={() => setShowVendorsList(false)}
@@ -285,13 +334,15 @@ export default function App() {
                 Close
               </button>
             </div>
-            {savedContracts.length === 0 ? (
+            {savedContracts.filter((c) => activeFolderFilter === 'All' || (c.folder || 'Egocentric') === activeFolderFilter).length === 0 ? (
               <p style={{ fontSize: 13, color: '#7e837e', margin: 0 }}>
-                No saved vendor contracts yet. Fill in vendor details and click Save or Send for Signature.
+                No saved vendor contracts in this folder yet.
               </p>
             ) : (
               <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                {savedContracts.map((c) => (
+                {savedContracts
+                  .filter((c) => activeFolderFilter === 'All' || (c.folder || 'Egocentric') === activeFolderFilter)
+                  .map((c) => (
                   <div
                     key={c.id}
                     onClick={() => handleLoadContract(c)}
@@ -444,6 +495,34 @@ export default function App() {
             </div>
 
             <p className="agreement-desc">{activeMeta.description}</p>
+
+            {/* Folder Selector */}
+            <div className="field-group">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 5 }}>
+                <label className="field-label" htmlFor="contractFolder" style={{ marginBottom: 0 }}>
+                  Contract folder
+                </label>
+                <button
+                  type="button"
+                  onClick={handleCreateFolder}
+                  style={{ background: 'none', border: 'none', color: '#144d39', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}
+                >
+                  + New folder
+                </button>
+              </div>
+              <select
+                id="contractFolder"
+                className="field-select"
+                value={selectedFolder}
+                onChange={(e) => setSelectedFolder(e.target.value)}
+              >
+                {folders.map((f) => (
+                  <option key={f} value={f}>
+                    {f}
+                  </option>
+                ))}
+              </select>
+            </div>
 
             {/* Vendor Details */}
             <div className="form-section-header">
