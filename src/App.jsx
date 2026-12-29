@@ -242,7 +242,7 @@ export default function App() {
       {/* Top Navbar */}
       <nav className="navbar">
         <div className="nav-brand">
-          <div className="nav-logo">V</div>
+          <img src="/logo.png" alt="Vijetha Softwares" style={{ height: 36, width: 'auto', borderRadius: 4 }} />
           <div className="nav-title-group">
             <span className="nav-title">Vijetha Softwares</span>
             <span className="nav-subtitle">Private Limited</span>
@@ -879,7 +879,10 @@ export default function App() {
                   }}
                 >
                   <div className="doc-header">
-                    <span>VIJETHA SOFTWARES</span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                      <img src="/logo.png" alt="Vijetha Logo" style={{ height: 28, width: 'auto', borderRadius: 2 }} />
+                      <span>VIJETHA SOFTWARES</span>
+                    </div>
                     <span>CONFIDENTIAL</span>
                   </div>
                   {sec.tag && <div className="doc-section-tag">{sec.tag}</div>}
