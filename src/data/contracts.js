@@ -65,7 +65,6 @@ export function getNdaSections(data) {
           type: 'p',
           parts: [
             { placeholder: '[Legal name]', value: legalName },
-            { text: ` / ${vendorType}` },
             ...(regNumber ? [{ text: ` (${regNumber})` }] : []),
           ],
         },
