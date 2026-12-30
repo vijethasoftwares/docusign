@@ -11,6 +11,8 @@ import {
   Check,
   Users,
   Trash2,
+  Settings,
+  Briefcase,
 } from 'lucide-react';
 import {
   AGREEMENT_TYPES,
@@ -21,6 +23,8 @@ import {
 } from './data/contracts';
 import { exportContractToWord } from './utils/exportDocx';
 import SignPortal from './components/SignPortal';
+import SettingsModal from './components/SettingsModal';
+import ProjectsModal from './components/ProjectsModal';
 
 const INITIAL_FORM = {
   legalName: '',
@@ -92,6 +96,10 @@ export default function App() {
   const [signatureData, setSignatureData] = useState(null);
   const [savedContracts, setSavedContracts] = useState([]);
   const [showVendorsList, setShowVendorsList] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [showProjects, setShowProjects] = useState(false);
+  const [projectId, setProjectId] = useState(null);
+  const [includeNda, setIncludeNda] = useState(true);
 
   const [openAgreementDetails, setOpenAgreementDetails] = useState(true);
   const [openPricingDetails, setOpenPricingDetails] = useState(true);
@@ -162,6 +170,7 @@ export default function App() {
 
   const handleNewVendor = () => {
     setCurrentContractId(null);
+    setProjectId(null);
     setCurrentStatus('draft');
     setSignatureData(null);
     setSendResult(null);
@@ -199,6 +208,8 @@ export default function App() {
         id: currentContractId,
         agreementType,
         folder: selectedFolder,
+        projectId,
+        includeNda,
         formData,
       }),
     });
@@ -288,11 +299,29 @@ export default function App() {
           <button
             type="button"
             className="btn-new-vendor"
+            onClick={() => setShowProjects(true)}
+            style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+          >
+            <Briefcase size={14} />
+            Projects &amp; RFQs
+          </button>
+          <button
+            type="button"
+            className="btn-new-vendor"
             onClick={() => setShowVendorsList((v) => !v)}
             style={{ display: 'flex', alignItems: 'center', gap: 6 }}
           >
             <Users size={14} />
             Vendors ({savedContracts.length})
+          </button>
+          <button
+            type="button"
+            className="btn-new-vendor"
+            onClick={() => setShowSettings(true)}
+            style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+          >
+            <Settings size={14} />
+            Settings
           </button>
           <button type="button" className="btn-new-vendor" onClick={handleNewVendor}>
             + New vendor
@@ -521,7 +550,7 @@ export default function App() {
             <div className="field-group">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 5 }}>
                 <label className="field-label" htmlFor="contractFolder" style={{ marginBottom: 0 }}>
-                  Contract folder
+                  Contract folder {projectId && <span className="preview-badge" style={{ marginLeft: 6 }}>{projectId}</span>}
                 </label>
                 <button
                   type="button"
@@ -544,6 +573,20 @@ export default function App() {
                 ))}
               </select>
             </div>
+
+            {agreementType !== 'nda' && (
+              <div className="field-group" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <input
+                  id="includeNda"
+                  type="checkbox"
+                  checked={includeNda}
+                  onChange={(e) => setIncludeNda(e.target.checked)}
+                />
+                <label htmlFor="includeNda" style={{ fontSize: 13, fontWeight: 500, cursor: 'pointer' }}>
+                  Include Mutual NDA with this contract (vendor signs both)
+                </label>
+              </div>
+            )}
 
             {/* Vendor Details */}
             <div className="form-section-header">
@@ -1125,6 +1168,39 @@ export default function App() {
           </section>
         </div>
       </main>
+
+      {showSettings && (
+        <SettingsModal
+          onClose={() => setShowSettings(false)}
+          onSaved={(s) => {
+            setFormData((prev) => ({
+              ...prev,
+              vijethaSignatory: s.vijethaSignatory || prev.vijethaSignatory,
+              vijethaDesignation: s.vijethaDesignation || prev.vijethaDesignation,
+            }));
+          }}
+        />
+      )}
+
+      {showProjects && (
+        <ProjectsModal
+          folders={folders}
+          onClose={() => setShowProjects(false)}
+          onSelectVendorForContract={({ projectId: pid, folder, vendorName, vendorEmail, quotedRate }) => {
+            setCurrentContractId(null);
+            setProjectId(pid);
+            setSelectedFolder(folder || 'Egocentric');
+            setAgreementType('dataSupply');
+            setIncludeNda(true);
+            setFormData((prev) => ({
+              ...INITIAL_FORM,
+              legalName: vendorName || '',
+              noticeEmail: vendorEmail || '',
+              unitRate: quotedRate ? Number(quotedRate) : prev.unitRate,
+            }));
+          }}
+        />
+      )}
     </div>
   );
 }

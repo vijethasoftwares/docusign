@@ -1,0 +1,155 @@
+import React, { useState, useEffect } from 'react';
+import { X, Plus, FileCheck } from 'lucide-react';
+
+export default function ProjectsModal({ folders, onClose, onSelectVendorForContract }) {
+  const [projects, setProjects] = useState([]);
+  const [clientName, setClientName] = useState('');
+  const [title, setTitle] = useState('');
+  const [folder, setFolder] = useState(folders[0] || 'Egocentric');
+
+  const [activeProjectId, setActiveProjectId] = useState(null);
+  const [vendorName, setVendorName] = useState('');
+  const [vendorEmail, setVendorEmail] = useState('');
+  const [quotedRate, setQuotedRate] = useState('');
+
+  const loadProjects = () => {
+    fetch('/api/projects')
+      .then((r) => (r.ok ? r.json() : []))
+      .then(setProjects)
+      .catch(() => {});
+  };
+
+  useEffect(() => {
+    loadProjects();
+  }, []);
+
+  const createProject = async (e) => {
+    e.preventDefault();
+    if (!title.trim()) return;
+    const res = await fetch('/api/projects', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ clientName, title, folder }),
+    });
+    if (res.ok) {
+      setClientName('');
+      setTitle('');
+      loadProjects();
+    }
+  };
+
+  const addRfq = async (projectId) => {
+    if (!vendorName.trim() || !vendorEmail.trim()) return;
+    const res = await fetch(`/api/projects/${projectId}/rfq`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ vendorName, vendorEmail, quotedRate }),
+    });
+    if (res.ok) {
+      setVendorName('');
+      setVendorEmail('');
+      setQuotedRate('');
+      setActiveProjectId(null);
+      loadProjects();
+    }
+  };
+
+  return (
+    <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+      <div className="form-card" style={{ width: '100%', maxWidth: 720, maxHeight: '90vh', overflowY: 'auto' }}>
+        <div className="form-section-header">
+          <h2 className="form-section-title">Projects &amp; Vendor RFQs</h2>
+          <button type="button" onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer' }}>
+            <X size={18} />
+          </button>
+        </div>
+
+        <form onSubmit={createProject} style={{ background: '#f7f6f2', padding: 14, borderRadius: 8, marginBottom: 18 }}>
+          <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8 }}>Create New Project (Auto-generates Project ID)</div>
+          <div className="field-row" style={{ gridTemplateColumns: '1fr 1fr 140px auto', alignItems: 'end' }}>
+            <div>
+              <label className="field-label">Project Title *</label>
+              <input type="text" className="field-input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Q1 Egocentric Capture" required />
+            </div>
+            <div>
+              <label className="field-label">Client Name</label>
+              <input type="text" className="field-input" value={clientName} onChange={(e) => setClientName(e.target.value)} placeholder="Client / Partner" />
+            </div>
+            <div>
+              <label className="field-label">Folder</label>
+              <select className="field-select" value={folder} onChange={(e) => setFolder(e.target.value)}>
+                {folders.map((f) => <option key={f} value={f}>{f}</option>)}
+              </select>
+            </div>
+            <button type="submit" className="btn-primary" style={{ height: 36, display: 'flex', alignItems: 'center', gap: 4 }}>
+              <Plus size={14} /> Create
+            </button>
+          </div>
+        </form>
+
+        {projects.length === 0 ? (
+          <p style={{ fontSize: 13, color: '#7e837e' }}>No projects yet. Create one above to track RFQs and vendor quotes.</p>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            {projects.map((p) => (
+              <div key={p.id} style={{ border: '1px solid #e5e3dc', borderRadius: 8, padding: 14 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                  <div>
+                    <span className="preview-badge" style={{ marginRight: 8 }}>{p.projectId}</span>
+                    <strong>{p.title}</strong> {p.clientName && <span style={{ color: '#5c615c', fontSize: 13 }}>• {p.clientName}</span>}
+                  </div>
+                  <button
+                    type="button"
+                    className="btn-outline"
+                    style={{ padding: '4px 10px', fontSize: 12 }}
+                    onClick={() => setActiveProjectId(activeProjectId === p.id ? null : p.id)}
+                  >
+                    + Add Vendor Quote
+                  </button>
+                </div>
+
+                {activeProjectId === p.id && (
+                  <div style={{ background: '#f7f6f2', padding: 10, borderRadius: 6, marginBottom: 10, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'end' }}>
+                    <input type="text" className="field-input" style={{ flex: 1, minWidth: 140 }} placeholder="Vendor Name" value={vendorName} onChange={(e) => setVendorName(e.target.value)} />
+                    <input type="email" className="field-input" style={{ flex: 1, minWidth: 160 }} placeholder="Vendor Email" value={vendorEmail} onChange={(e) => setVendorEmail(e.target.value)} />
+                    <input type="number" className="field-input" style={{ width: 110 }} placeholder="Rate (INR/hr)" value={quotedRate} onChange={(e) => setQuotedRate(e.target.value)} />
+                    <button type="button" className="btn-primary" style={{ padding: '7px 12px' }} onClick={() => addRfq(p.id)}>Save Quote</button>
+                  </div>
+                )}
+
+                {(p.rfqs || []).length > 0 && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6 }}>
+                    {p.rfqs.map((r) => (
+                      <div key={r.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 13, background: '#fcfbf9', padding: '6px 10px', borderRadius: 6, border: '1px solid #eceae4' }}>
+                        <div>
+                          <strong>{r.vendorName}</strong> ({r.vendorEmail}) {r.quotedRate && `• INR ${r.quotedRate}/hr`}
+                        </div>
+                        <button
+                          type="button"
+                          className="btn-primary"
+                          style={{ padding: '4px 10px', fontSize: 12, display: 'flex', alignItems: 'center', gap: 4 }}
+                          onClick={() => {
+                            onSelectVendorForContract({
+                              projectId: p.projectId,
+                              folder: p.folder,
+                              vendorName: r.vendorName,
+                              vendorEmail: r.vendorEmail,
+                              quotedRate: r.quotedRate,
+                            });
+                            onClose();
+                          }}
+                        >
+                          <FileCheck size={13} /> Prepare Contract &amp; NDA
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

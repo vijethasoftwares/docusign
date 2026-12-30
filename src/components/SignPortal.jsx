@@ -98,12 +98,18 @@ export default function SignPortal({ token }) {
     );
   }
 
-  const sections =
+  const mainSections =
     contract.agreementType === 'dataSupply'
       ? getDataSupplySections(contract.formData || {})
       : contract.agreementType === 'custom'
       ? getCustomSections(contract.formData || {})
       : getNdaSections(contract.formData || {});
+  const ndaSections =
+    contract.includeNda && contract.agreementType !== 'nda'
+      ? getNdaSections(contract.formData || {})
+      : [];
+  const sections = [...mainSections, ...ndaSections];
+  const vDefaults = contract.vijethaDefaults || {};
   const meta = AGREEMENT_TYPES[contract.agreementType] || AGREEMENT_TYPES.nda;
   const isSigned = contract.status === 'signed' && contract.signatureData;
 
@@ -230,10 +236,21 @@ export default function SignPortal({ token }) {
                     <div key={idx} className="doc-signatures-grid">
                       <div className="doc-sig-block">
                         <p><strong><RenderPart part={block.left.heading} /></strong></p>
-                        <div className="doc-sig-line" />
-                        <p>Name <RenderPart part={block.left.name} /></p>
-                        <p>{block.left.roleLabel} <RenderPart part={block.left.roleValue} /></p>
-                        <p>Date ______________________</p>
+                        {vDefaults.vijethaSignatureImage || vDefaults.vijethaStampImage ? (
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 12, margin: '10px 0' }}>
+                            {vDefaults.vijethaSignatureImage && (
+                              <img src={vDefaults.vijethaSignatureImage} alt="Vijetha Signature" style={{ maxHeight: 54 }} />
+                            )}
+                            {vDefaults.vijethaStampImage && (
+                              <img src={vDefaults.vijethaStampImage} alt="Vijetha Stamp" style={{ maxHeight: 64 }} />
+                            )}
+                          </div>
+                        ) : (
+                          <div className="doc-sig-line" />
+                        )}
+                        <p>Name {vDefaults.vijethaSignatory || <RenderPart part={block.left.name} />}</p>
+                        <p>{block.left.roleLabel} {vDefaults.vijethaDesignation || <RenderPart part={block.left.roleValue} />}</p>
+                        <p>Date {isSigned ? contract.signatureData.signerDate : '______________________'}</p>
                       </div>
                       <div className="doc-sig-block">
                         <p><strong><RenderPart part={block.right.heading} /></strong></p>

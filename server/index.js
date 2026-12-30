@@ -6,86 +6,164 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
+import { readCollection, writeCollection, storeImage } from './db.js';
 
 dotenv.config();
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
-const DATA_DIR = path.join(ROOT_DIR, 'data');
-const DB_FILE = path.join(DATA_DIR, 'contracts.json');
-const FOLDERS_FILE = path.join(DATA_DIR, 'folders.json');
 const DIST_DIR = path.join(ROOT_DIR, 'dist');
 
-if (!fs.existsSync(DATA_DIR)) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-}
-if (!fs.existsSync(DB_FILE)) {
-  fs.writeFileSync(DB_FILE, JSON.stringify([], null, 2));
-}
-if (!fs.existsSync(FOLDERS_FILE)) {
-  fs.writeFileSync(
-    FOLDERS_FILE,
-    JSON.stringify(['Egocentric', 'Call Center OTS', 'Healthcare NDA'], null, 2)
-  );
-}
+const DEFAULT_FOLDERS = ['Egocentric', 'Call Center OTS', 'Healthcare NDA'];
+const DEFAULT_SETTINGS = {
+  signedCopyEmails: ['cso@vijethasoftwares.com', 'ceo@vijethasoftwares.com'],
+  vijethaSignatory: '',
+  vijethaDesignation: '',
+  vijethaSignatureImage: null,
+  vijethaStampImage: null,
+};
 
-function readFolders() {
-  try {
-    return JSON.parse(fs.readFileSync(FOLDERS_FILE, 'utf-8'));
-  } catch {
-    return ['Egocentric', 'Call Center OTS', 'Healthcare NDA'];
+function getTransporter() {
+  if (!process.env.SMTP_USER || !process.env.SMTP_PASS || process.env.SMTP_USER === 'your-email@gmail.com') {
+    return null;
   }
-}
-
-function writeFolders(folders) {
-  fs.writeFileSync(FOLDERS_FILE, JSON.stringify(folders, null, 2));
-}
-
-function readContracts() {
-  try {
-    const raw = fs.readFileSync(DB_FILE, 'utf-8');
-    return JSON.parse(raw);
-  } catch {
-    return [];
-  }
-}
-
-function writeContracts(contracts) {
-  fs.writeFileSync(DB_FILE, JSON.stringify(contracts, null, 2));
+  return nodemailer.createTransport({
+    host: process.env.SMTP_HOST || 'smtp.gmail.com',
+    port: Number(process.env.SMTP_PORT) || 587,
+    secure: process.env.SMTP_SECURE === 'true',
+    auth: {
+      user: process.env.SMTP_USER,
+      pass: process.env.SMTP_PASS,
+    },
+  });
 }
 
 const app = express();
 app.use(cors());
-app.use(express.json({ limit: '10mb' }));
+app.use(express.json({ limit: '15mb' }));
 
-// List folders
-app.get('/api/folders', (req, res) => {
-  res.json(readFolders());
+// --- Settings ---
+app.get('/api/settings', async (req, res) => {
+  const settings = await readCollection('settings', DEFAULT_SETTINGS);
+  res.json({ ...DEFAULT_SETTINGS, ...settings });
 });
 
-// Create folder
-app.post('/api/folders', (req, res) => {
+app.post('/api/settings', async (req, res) => {
+  const current = await readCollection('settings', DEFAULT_SETTINGS);
+  const body = req.body || {};
+  let sigImg = body.vijethaSignatureImage !== undefined ? body.vijethaSignatureImage : current.vijethaSignatureImage;
+  let stampImg = body.vijethaStampImage !== undefined ? body.vijethaStampImage : current.vijethaStampImage;
+
+  if (sigImg && sigImg.startsWith('data:')) {
+    sigImg = await storeImage(sigImg, `vijetha-signature-${Date.now()}.png`);
+  }
+  if (stampImg && stampImg.startsWith('data:')) {
+    stampImg = await storeImage(stampImg, `vijetha-stamp-${Date.now()}.png`);
+  }
+
+  const updated = {
+    ...DEFAULT_SETTINGS,
+    ...current,
+    ...body,
+    vijethaSignatureImage: sigImg,
+    vijethaStampImage: stampImg,
+  };
+  await writeCollection('settings', updated);
+  res.json(updated);
+});
+
+// Download all & optional cleanup
+app.post('/api/cleanup', async (req, res) => {
+  const { clearAfterExport } = req.body || {};
+  const contracts = await readCollection('contracts', []);
+  const projects = await readCollection('projects', []);
+  if (clearAfterExport) {
+    await writeCollection('contracts', []);
+    await writeCollection('projects', []);
+  }
+  res.json({
+    exportedAt: new Date().toISOString(),
+    contracts,
+    projects,
+    cleared: Boolean(clearAfterExport),
+  });
+});
+
+// --- Folders ---
+app.get('/api/folders', async (req, res) => {
+  const folders = await readCollection('folders', DEFAULT_FOLDERS);
+  res.json(folders);
+});
+
+app.post('/api/folders', async (req, res) => {
   const name = (req.body?.name || '').trim();
   if (!name) return res.status(400).json({ error: 'Folder name is required' });
-  const folders = readFolders();
+  const folders = await readCollection('folders', DEFAULT_FOLDERS);
   if (!folders.includes(name)) {
     folders.push(name);
-    writeFolders(folders);
+    await writeCollection('folders', folders);
   }
   res.status(201).json(folders);
 });
 
-// List all contracts
-app.get('/api/contracts', (req, res) => {
-  const contracts = readContracts();
+// --- Projects & RFQs ---
+app.get('/api/projects', async (req, res) => {
+  const projects = await readCollection('projects', []);
+  res.json(projects.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)));
+});
+
+app.post('/api/projects', async (req, res) => {
+  const { clientName, title, folder } = req.body || {};
+  if (!title?.trim()) return res.status(400).json({ error: 'Project title is required' });
+  const projects = await readCollection('projects', []);
+  const year = new Date().getFullYear();
+  const seq = String(projects.length + 1).padStart(3, '0');
+  const project = {
+    id: crypto.randomUUID(),
+    projectId: `PRJ-${year}-${seq}`,
+    clientName: (clientName || '').trim(),
+    title: title.trim(),
+    folder: folder || 'Egocentric',
+    rfqs: [],
+    createdAt: new Date().toISOString(),
+  };
+  projects.push(project);
+  await writeCollection('projects', projects);
+  res.status(201).json(project);
+});
+
+app.post('/api/projects/:id/rfq', async (req, res) => {
+  const { vendorName, vendorEmail, quotedRate, notes, status } = req.body || {};
+  const projects = await readCollection('projects', []);
+  const idx = projects.findIndex((p) => p.id === req.params.id);
+  if (idx === -1) return res.status(404).json({ error: 'Project not found' });
+
+  const rfq = {
+    id: crypto.randomUUID(),
+    vendorName: (vendorName || '').trim(),
+    vendorEmail: (vendorEmail || '').trim(),
+    quotedRate: quotedRate || '',
+    notes: notes || '',
+    status: status || 'Quote Received',
+    contractId: null,
+    createdAt: new Date().toISOString(),
+  };
+  projects[idx].rfqs = projects[idx].rfqs || [];
+  projects[idx].rfqs.push(rfq);
+  await writeCollection('projects', projects);
+  res.status(201).json(projects[idx]);
+});
+
+// --- Contracts ---
+app.get('/api/contracts', async (req, res) => {
+  const contracts = await readCollection('contracts', []);
   res.json(contracts.sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt)));
 });
 
-// Create or update a contract
-app.post('/api/contracts', (req, res) => {
-  const { id, agreementType, folder, formData } = req.body;
-  const contracts = readContracts();
+app.post('/api/contracts', async (req, res) => {
+  const { id, agreementType, folder, projectId, includeNda, formData } = req.body;
+  const contracts = await readCollection('contracts', []);
   const now = new Date().toISOString();
 
   if (id) {
@@ -95,10 +173,12 @@ app.post('/api/contracts', (req, res) => {
         ...contracts[idx],
         agreementType: agreementType || contracts[idx].agreementType,
         folder: folder || contracts[idx].folder || 'Egocentric',
+        projectId: projectId !== undefined ? projectId : contracts[idx].projectId,
+        includeNda: includeNda !== undefined ? includeNda : contracts[idx].includeNda,
         formData: formData || contracts[idx].formData,
         updatedAt: now,
       };
-      writeContracts(contracts);
+      await writeCollection('contracts', contracts);
       return res.json(contracts[idx]);
     }
   }
@@ -107,6 +187,8 @@ app.post('/api/contracts', (req, res) => {
     id: crypto.randomUUID(),
     agreementType: agreementType || 'nda',
     folder: folder || 'Egocentric',
+    projectId: projectId || null,
+    includeNda: Boolean(includeNda),
     formData: formData || {},
     status: 'draft',
     signToken: null,
@@ -118,32 +200,29 @@ app.post('/api/contracts', (req, res) => {
     updatedAt: now,
   };
   contracts.push(newContract);
-  writeContracts(contracts);
+  await writeCollection('contracts', contracts);
   res.status(201).json(newContract);
 });
 
-// Delete a contract
-app.delete('/api/contracts/:id', (req, res) => {
-  const contracts = readContracts();
-  const filtered = contracts.filter((c) => c.id !== req.params.id);
-  writeContracts(filtered);
+app.delete('/api/contracts/:id', async (req, res) => {
+  const contracts = await readCollection('contracts', []);
+  await writeCollection(
+    'contracts',
+    contracts.filter((c) => c.id !== req.params.id)
+  );
   res.json({ ok: true });
 });
 
-// Send contract for signature
+// Send contract (with draft summary enclosed)
 app.post('/api/contracts/:id/send', async (req, res) => {
   const { email } = req.body;
-  const contracts = readContracts();
+  const contracts = await readCollection('contracts', []);
   const idx = contracts.findIndex((c) => c.id === req.params.id);
-  if (idx === -1) {
-    return res.status(404).json({ error: 'Contract not found' });
-  }
+  if (idx === -1) return res.status(404).json({ error: 'Contract not found' });
 
   const contract = contracts[idx];
   const recipientEmail = (email || contract.formData?.noticeEmail || '').trim();
-  if (!recipientEmail) {
-    return res.status(400).json({ error: 'Vendor email is required' });
-  }
+  if (!recipientEmail) return res.status(400).json({ error: 'Vendor email is required' });
 
   const token = contract.signToken || crypto.randomBytes(24).toString('hex');
   const appUrl = process.env.APP_URL || `${req.protocol}://${req.get('host')}`;
@@ -155,46 +234,47 @@ app.post('/api/contracts/:id/send', async (req, res) => {
   contract.sentAt = new Date().toISOString();
   contract.updatedAt = new Date().toISOString();
   contracts[idx] = contract;
-  writeContracts(contracts);
+  await writeCollection('contracts', contracts);
 
   let emailSent = false;
   let emailError = null;
+  const transporter = getTransporter();
 
-  if (process.env.SMTP_USER && process.env.SMTP_PASS && process.env.SMTP_USER !== 'your-email@gmail.com') {
+  if (transporter) {
     try {
-      const transporter = nodemailer.createTransport({
-        host: process.env.SMTP_HOST || 'smtp.gmail.com',
-        port: Number(process.env.SMTP_PORT) || 587,
-        secure: process.env.SMTP_SECURE === 'true',
-        auth: {
-          user: process.env.SMTP_USER,
-          pass: process.env.SMTP_PASS,
-        },
-      });
-
       const docTitle =
         contract.agreementType === 'dataSupply'
           ? 'Egocentric Data Supply Agreement'
+          : contract.agreementType === 'custom'
+          ? contract.formData?.customTitle || 'Service & Data Agreement'
           : 'Mutual Confidentiality and Nondisclosure Agreement';
+      const bundleLabel = contract.includeNda && contract.agreementType !== 'nda' ? `${docTitle} + Mutual NDA` : docTitle;
 
       await transporter.sendMail({
         from: process.env.SMTP_FROM || process.env.SMTP_USER,
         to: recipientEmail,
-        subject: `Action Required: Please sign ${docTitle} — Vijetha Softwares`,
+        subject: `Action Required: Please sign ${bundleLabel} — Vijetha Softwares`,
         html: `
-          <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #1a1d1a;">
+          <div style="font-family: Arial, sans-serif; max-width: 620px; margin: 0 auto; color: #1a1d1a;">
             <div style="background: #12382b; color: #fff; padding: 18px 24px; border-radius: 8px 8px 0 0;">
               <h2 style="margin: 0; font-size: 18px;">Vijetha Softwares Private Limited</h2>
             </div>
             <div style="border: 1px solid #e5e3dc; border-top: none; padding: 24px; border-radius: 0 0 8px 8px;">
               <p>Hello ${contract.formData?.legalName || 'Vendor'},</p>
-              <p>You have been invited to review and sign the <strong>${docTitle}</strong> with Vijetha Softwares Private Limited.</p>
+              <p>Please review the enclosed draft details and sign the <strong>${bundleLabel}</strong> with Vijetha Softwares Private Limited.</p>
+              <div style="background: #f7f6f2; border: 1px solid #e5e3dc; padding: 14px; border-radius: 6px; margin: 16px 0; font-size: 13px;">
+                <strong>Draft Summary Enclosed:</strong><br/>
+                Folder: ${contract.folder || 'General'}<br/>
+                ${contract.projectId ? `Project ID: ${contract.projectId}<br/>` : ''}
+                ${contract.agreementType === 'dataSupply' ? `Unit Rate: INR ${contract.formData?.unitRate || 50}/hr | Batches: ${contract.formData?.batchCount || 20} x ${contract.formData?.batchHours || 20000} hrs<br/>` : ''}
+                Includes: ${bundleLabel}
+              </div>
               <p style="margin: 24px 0;">
                 <a href="${signingUrl}" style="background: #144d39; color: #ffffff; padding: 12px 22px; text-decoration: none; border-radius: 6px; font-weight: 600; display: inline-block;">
                   Review &amp; Sign Agreement
                 </a>
               </p>
-              <p style="font-size: 12px; color: #5c615c;">Or copy this link into your browser:<br/>${signingUrl}</p>
+              <p style="font-size: 12px; color: #5c615c;">Or copy this link:<br/>${signingUrl}</p>
             </div>
           </div>
         `,
@@ -205,62 +285,61 @@ app.post('/api/contracts/:id/send', async (req, res) => {
     }
   }
 
+  res.json({ contract, signingUrl, emailSent, emailError });
+});
+
+// Public signing portal GET
+app.get('/api/sign/:token', async (req, res) => {
+  const contracts = await readCollection('contracts', []);
+  const contract = contracts.find((c) => c.signToken === req.params.token);
+  if (!contract) return res.status(404).json({ error: 'Invalid or expired signing link' });
+  const settings = await readCollection('settings', DEFAULT_SETTINGS);
   res.json({
-    contract,
-    signingUrl,
-    emailSent,
-    emailError,
+    ...contract,
+    vijethaDefaults: {
+      vijethaSignatory: settings.vijethaSignatory,
+      vijethaDesignation: settings.vijethaDesignation,
+      vijethaSignatureImage: settings.vijethaSignatureImage,
+      vijethaStampImage: settings.vijethaStampImage,
+    },
   });
 });
 
-// Get contract by signing token (public vendor portal)
-app.get('/api/sign/:token', (req, res) => {
-  const contracts = readContracts();
-  const contract = contracts.find((c) => c.signToken === req.params.token);
-  if (!contract) {
-    return res.status(404).json({ error: 'Invalid or expired signing link' });
-  }
-  res.json(contract);
-});
-
-// Submit signature & optional stamp
-app.post('/api/sign/:token', (req, res) => {
+// Public signing portal POST
+app.post('/api/sign/:token', async (req, res) => {
   const { signatureImage, stampImage, signerName, signerCapacity, signerPlace, signerDate } = req.body;
-  const contracts = readContracts();
+  const contracts = await readCollection('contracts', []);
   const idx = contracts.findIndex((c) => c.signToken === req.params.token);
-  if (idx === -1) {
-    return res.status(404).json({ error: 'Invalid or expired signing link' });
-  }
+  if (idx === -1) return res.status(404).json({ error: 'Invalid or expired signing link' });
   if (!signatureImage || !signerName) {
     return res.status(400).json({ error: 'Signature and signatory name are required' });
   }
+
+  const storedSig = await storeImage(signatureImage, `sig-${contracts[idx].id}-${Date.now()}.png`);
+  const storedStamp = stampImage
+    ? await storeImage(stampImage, `stamp-${contracts[idx].id}-${Date.now()}.png`)
+    : null;
 
   const now = new Date().toISOString();
   contracts[idx].status = 'signed';
   contracts[idx].signedAt = now;
   contracts[idx].updatedAt = now;
   contracts[idx].signatureData = {
-    signatureImage,
-    stampImage: stampImage || null,
+    signatureImage: storedSig,
+    stampImage: storedStamp,
     signerName,
     signerCapacity: signerCapacity || '',
     signerPlace: signerPlace || '',
     signerDate: signerDate || new Date().toLocaleDateString('en-IN'),
   };
-  writeContracts(contracts);
+  await writeCollection('contracts', contracts);
 
-  // Notify CSO & CEO with a copy of the signed contract link
-  if (process.env.SMTP_USER && process.env.SMTP_PASS && process.env.SMTP_USER !== 'your-email@gmail.com') {
+  // Notify configured signed-copy recipients
+  const settings = await readCollection('settings', DEFAULT_SETTINGS);
+  const recipients = (settings.signedCopyEmails || DEFAULT_SETTINGS.signedCopyEmails).filter(Boolean);
+  const transporter = getTransporter();
+  if (transporter && recipients.length > 0) {
     try {
-      const transporter = nodemailer.createTransport({
-        host: process.env.SMTP_HOST || 'smtp.gmail.com',
-        port: Number(process.env.SMTP_PORT) || 587,
-        secure: process.env.SMTP_SECURE === 'true',
-        auth: {
-          user: process.env.SMTP_USER,
-          pass: process.env.SMTP_PASS,
-        },
-      });
       const appUrl = process.env.APP_URL || `${req.protocol}://${req.get('host')}`;
       const signedUrl = `${appUrl}/sign/${contracts[idx].signToken}`;
       const vendorName = contracts[idx].formData?.legalName || 'Vendor';
@@ -268,11 +347,13 @@ app.post('/api/sign/:token', (req, res) => {
       const docTitle =
         contracts[idx].agreementType === 'dataSupply'
           ? 'Egocentric Data Supply Agreement'
+          : contracts[idx].agreementType === 'custom'
+          ? contracts[idx].formData?.customTitle || 'Service & Data Agreement'
           : 'Mutual Confidentiality and Nondisclosure Agreement';
 
       await transporter.sendMail({
         from: process.env.SMTP_FROM || process.env.SMTP_USER,
-        to: 'cso@vijethasoftwares.com, ceo@vijethasoftwares.com',
+        to: recipients.join(', '),
         subject: `Signed Copy: ${docTitle} — ${vendorName} (${folderName})`,
         html: `
           <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #1a1d1a;">
@@ -294,14 +375,13 @@ app.post('/api/sign/:token', (req, res) => {
         `,
       });
     } catch (err) {
-      console.error('Failed to send signed copy to CSO/CEO:', err.message);
+      console.error('Failed to send signed copy:', err.message);
     }
   }
 
   res.json(contracts[idx]);
 });
 
-// Serve frontend in production
 if (fs.existsSync(DIST_DIR)) {
   app.use(express.static(DIST_DIR));
   app.get('*', (req, res) => {
@@ -309,7 +389,11 @@ if (fs.existsSync(DIST_DIR)) {
   });
 }
 
-const PORT = process.env.PORT || 3001;
-app.listen(PORT, () => {
-  console.log(`Vijetha Contract Studio server running on http://localhost:${PORT}`);
-});
+if (!process.env.VERCEL) {
+  const PORT = process.env.PORT || 3001;
+  app.listen(PORT, () => {
+    console.log(`Vijetha Contract Studio server running on http://localhost:${PORT}`);
+  });
+}
+
+export default app;
