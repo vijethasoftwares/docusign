@@ -15,6 +15,14 @@ export const AGREEMENT_TYPES = {
     description:
       'Vendor supplies egocentric video datasets with configurable unit rate, batch size, payment stages, and timelines.',
   },
+  custom: {
+    id: 'custom',
+    title: 'Custom',
+    subtitle: 'From scratch',
+    badge: 'CUSTOM',
+    description:
+      'Draft any project agreement from scratch (e.g., Call Center OTS, Annotation, Licensing) and send for e-signature.',
+  },
 };
 
 export function formatEffectiveDate(dateStr) {
@@ -782,6 +790,81 @@ export function getDataSupplySections(data) {
             name: { placeholder: '[Authorised signatory]', value: vendorSignatory },
             roleLabel: 'Capacity',
             roleValue: { placeholder: '[Capacity]', value: vendorCapacity },
+          },
+        },
+      ],
+    },
+  ];
+}
+
+
+export function getCustomSections(data) {
+  const effectiveDate = formatEffectiveDate(data.effectiveDate);
+  const legalName = data.legalName?.trim() || null;
+  const fullAddress = data.fullAddress?.trim() || null;
+  const noticeEmail = data.noticeEmail?.trim() || null;
+  const vendorSignatory = data.vendorSignatory?.trim() || legalName || null;
+  const vendorCapacity = data.vendorCapacity?.trim() || data.vendorType || 'Individual';
+  const vijethaSignatory = data.vijethaSignatory?.trim() || null;
+  const vijethaDesignation = data.vijethaDesignation?.trim() || null;
+
+  const customTitle = data.customTitle?.trim() || 'Service & Data Agreement';
+  const rawBody =
+    data.customBody?.trim() ||
+    '1. Scope of Work\nDescribe the deliverables, timelines, and quality requirements here.\n\n2. Commercials & Payment Terms\nSpecify unit rates, milestones, and payment schedule.\n\n3. Confidentiality & Governing Law\nThis Agreement is governed by the laws of India.';
+
+  const paragraphs = rawBody.split(/\n{2,}/).map((block) => {
+    const trimmed = block.trim();
+    const lines = trimmed.split('\n');
+    const firstLine = lines[0];
+    const isHeading = /^(\d+\.|##\s)/.test(firstLine);
+    if (isHeading && lines.length > 1) {
+      return [
+        { type: 'h2', text: firstLine.replace(/^##\s*/, '') },
+        { type: 'p', parts: [{ text: lines.slice(1).join('\n') }] },
+      ];
+    }
+    if (isHeading) {
+      return [{ type: 'h2', text: firstLine.replace(/^##\s*/, '') }];
+    }
+    return [{ type: 'p', parts: [{ text: trimmed }] }];
+  });
+
+  return [
+    {
+      id: 1,
+      tag: null,
+      title: customTitle,
+      blocks: [
+        {
+          type: 'p',
+          parts: [
+            { text: 'This Agreement takes effect on ' },
+            { placeholder: '[Effective date]', value: effectiveDate },
+            { text: ' between VIJETHA SOFTWARES PRIVATE LIMITED (“Vijetha”) and ' },
+            { placeholder: '[Legal name]', value: legalName },
+            { text: ', located at ' },
+            { placeholder: '[Full address]', value: fullAddress },
+            { text: ' (Email: ' },
+            { placeholder: '[Notice email]', value: noticeEmail },
+            { text: ') (“Vendor”).' },
+          ],
+        },
+        ...paragraphs.flat(),
+        { type: 'h2', text: 'Signatures' },
+        {
+          type: 'signatures',
+          left: {
+            heading: { placeholder: '[Legal name]', value: legalName },
+            name: { placeholder: '[Authorised signatory]', value: vendorSignatory },
+            roleLabel: 'Capacity',
+            roleValue: { placeholder: '[Capacity]', value: vendorCapacity },
+          },
+          right: {
+            heading: { text: 'VIJETHA SOFTWARES PRIVATE LIMITED' },
+            name: { placeholder: '[Signatory name]', value: vijethaSignatory },
+            roleLabel: 'Title',
+            roleValue: { placeholder: '[Designation]', value: vijethaDesignation },
           },
         },
       ],

@@ -12,7 +12,7 @@ import {
   WidthType,
 } from 'docx';
 import { saveAs } from 'file-saver';
-import { getNdaSections, getDataSupplySections } from '../data/contracts';
+import { getNdaSections, getDataSupplySections, getCustomSections } from '../data/contracts';
 
 function resolvePartText(part) {
   if (part.value) return part.value;
@@ -62,7 +62,11 @@ export async function exportContractToWord({ agreementType, formData, blank = fa
     : formData;
 
   const sections =
-    agreementType === 'nda' ? getNdaSections(data) : getDataSupplySections(data);
+    agreementType === 'nda'
+      ? getNdaSections(data)
+      : agreementType === 'dataSupply'
+      ? getDataSupplySections(data)
+      : getCustomSections(data);
 
   const children = [];
 

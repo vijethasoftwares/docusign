@@ -16,6 +16,7 @@ import {
   AGREEMENT_TYPES,
   getNdaSections,
   getDataSupplySections,
+  getCustomSections,
   formatINR,
 } from './data/contracts';
 import { exportContractToWord } from './utils/exportDocx';
@@ -51,6 +52,9 @@ const INITIAL_FORM = {
   replaceDays: 2,
   refundDays: 7,
   lateChargeUsd: 20,
+  // Custom / From-scratch contract
+  customTitle: '',
+  customBody: '',
 };
 
 function RenderPart({ part }) {
@@ -146,7 +150,9 @@ export default function App() {
   const sections =
     agreementType === 'nda'
       ? getNdaSections(formData)
-      : getDataSupplySections(formData);
+      : agreementType === 'dataSupply'
+      ? getDataSupplySections(formData)
+      : getCustomSections(formData);
 
   const totalSections = sections.length;
 
@@ -462,7 +468,7 @@ export default function App() {
           {/* Left Form Panel */}
           <section className="form-card">
             <p className="section-eyebrow">Agreement type</p>
-            <div className="agreement-cards">
+            <div className="agreement-cards" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
               <button
                 type="button"
                 className={`agreement-option ${agreementType === 'nda' ? 'active' : ''}`}
@@ -491,6 +497,21 @@ export default function App() {
                 </div>
                 <div className="agreement-option-title">Data supply</div>
                 <div className="agreement-option-sub">Egocentric video</div>
+              </button>
+
+              <button
+                type="button"
+                className={`agreement-option ${agreementType === 'custom' ? 'active' : ''}`}
+                onClick={() => handleAgreementChange('custom')}
+              >
+                <div className="agreement-option-top">
+                  <FileText size={18} />
+                  <span className="radio-dot">
+                    {agreementType === 'custom' && <span className="radio-dot-inner" />}
+                  </span>
+                </div>
+                <div className="agreement-option-title">Custom</div>
+                <div className="agreement-option-sub">From scratch</div>
               </button>
             </div>
 
@@ -588,6 +609,43 @@ export default function App() {
                 onChange={updateField('fullAddress')}
               />
             </div>
+
+            {/* Custom Contract Editor */}
+            {agreementType === 'custom' && (
+              <div className="accordion-section">
+                <div className="form-section-header" style={{ marginBottom: 10 }}>
+                  <h2 className="form-section-title" style={{ fontSize: 18 }}>
+                    Custom contract content
+                  </h2>
+                </div>
+                <div className="field-group">
+                  <label className="field-label" htmlFor="customTitle">
+                    Agreement title
+                  </label>
+                  <input
+                    id="customTitle"
+                    type="text"
+                    className="field-input"
+                    placeholder="e.g. Call Center OTS Data Supply Agreement"
+                    value={formData.customTitle}
+                    onChange={updateField('customTitle')}
+                  />
+                </div>
+                <div className="field-group">
+                  <label className="field-label" htmlFor="customBody">
+                    Clauses &amp; terms (separate sections with a blank line)
+                  </label>
+                  <textarea
+                    id="customBody"
+                    className="field-textarea"
+                    style={{ minHeight: 160 }}
+                    placeholder={'1. Scope of Work\nDescribe deliverables...\n\n2. Payment Terms\nSpecify rates and schedule...'}
+                    value={formData.customBody}
+                    onChange={updateField('customBody')}
+                  />
+                </div>
+              </div>
+            )}
 
             {/* Pricing & Payment Terms for Data Supply */}
             {agreementType === 'dataSupply' && (

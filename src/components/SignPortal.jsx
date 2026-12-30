@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import SignaturePad from './SignaturePad';
-import { getNdaSections, getDataSupplySections, AGREEMENT_TYPES } from '../data/contracts';
+import { getNdaSections, getDataSupplySections, getCustomSections, AGREEMENT_TYPES } from '../data/contracts';
 
 function RenderPart({ part }) {
   if (part.placeholder) {
@@ -101,6 +101,8 @@ export default function SignPortal({ token }) {
   const sections =
     contract.agreementType === 'dataSupply'
       ? getDataSupplySections(contract.formData || {})
+      : contract.agreementType === 'custom'
+      ? getCustomSections(contract.formData || {})
       : getNdaSections(contract.formData || {});
   const meta = AGREEMENT_TYPES[contract.agreementType] || AGREEMENT_TYPES.nda;
   const isSigned = contract.status === 'signed' && contract.signatureData;
