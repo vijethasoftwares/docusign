@@ -30,6 +30,7 @@ const INITIAL_FORM = {
   legalName: '',
   vendorType: 'Individual',
   noticeEmail: '',
+  phone: '',
   fullAddress: '',
   effectiveDate: '',
   courtLocation: 'Vijayawada, Andhra Pradesh',
@@ -95,6 +96,8 @@ export default function App() {
   const [currentStatus, setCurrentStatus] = useState('draft');
   const [signatureData, setSignatureData] = useState(null);
   const [savedContracts, setSavedContracts] = useState([]);
+  const [savedTemplates, setSavedTemplates] = useState([]);
+  const [directEditMode, setDirectEditMode] = useState(false);
   const [showVendorsList, setShowVendorsList] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showProjects, setShowProjects] = useState(false);
@@ -117,16 +120,54 @@ export default function App() {
 
   const fetchContracts = async () => {
     try {
-      const [cRes, fRes] = await Promise.all([fetch('/api/contracts'), fetch('/api/folders')]);
-      if (cRes.ok) {
-        setSavedContracts(await cRes.json());
-      }
-      if (fRes.ok) {
-        setFolders(await fRes.json());
-      }
+      const [cRes, fRes, tRes] = await Promise.all([
+        fetch('/api/contracts'),
+        fetch('/api/folders'),
+        fetch('/api/templates'),
+      ]);
+      if (cRes.ok) setSavedContracts(await cRes.json());
+      if (fRes.ok) setFolders(await fRes.json());
+      if (tRes.ok) setSavedTemplates(await tRes.json());
     } catch {
       // Backend might not be running in static-only preview
     }
+  };
+
+  const handleSaveAsTemplate = async () => {
+    const name = window.prompt('Template name (e.g. Call Center OTS - 30 Day Cycle):');
+    if (!name || !name.trim()) return;
+    const res = await fetch('/api/templates', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: name.trim(),
+        agreementType,
+        folder: selectedFolder,
+        formData,
+      }),
+    });
+    if (res.ok) {
+      await fetchContracts();
+      alert(`Template "${name.trim()}" saved! Terms & payment cycle are preserved.`);
+    }
+  };
+
+  const handleLoadTemplate = (tplId) => {
+    const tpl = savedTemplates.find((t) => t.id === tplId);
+    if (!tpl) return;
+    setAgreementType(tpl.agreementType || 'custom');
+    setSelectedFolder(tpl.folder || 'Egocentric');
+    setFormData((prev) => ({
+      ...INITIAL_FORM,
+      ...(tpl.formData || {}),
+      // Keep current vendor details if already typed
+      legalName: prev.legalName,
+      noticeEmail: prev.noticeEmail,
+      phone: prev.phone,
+      fullAddress: prev.fullAddress,
+      panNumber: prev.panNumber,
+      effectiveDate: prev.effectiveDate,
+    }));
   };
 
   const handleCreateFolder = async () => {
@@ -429,6 +470,14 @@ export default function App() {
             <button
               type="button"
               className="btn-outline"
+              onClick={handleSaveAsTemplate}
+              title="Save current terms & payment cycle as a reusable template"
+            >
+              Save as Template
+            </button>
+            <button
+              type="button"
+              className="btn-outline"
               onClick={handleSaveClick}
               style={{ display: 'flex', alignItems: 'center', gap: 6 }}
             >
@@ -546,6 +595,27 @@ export default function App() {
 
             <p className="agreement-desc">{activeMeta.description}</p>
 
+            {savedTemplates.length > 0 && (
+              <div className="field-group">
+                <label className="field-label" htmlFor="savedTemplateSelect">
+                  Load saved template (keeps terms locked, only edit vendor info)
+                </label>
+                <select
+                  id="savedTemplateSelect"
+                  className="field-select"
+                  defaultValue=""
+                  onChange={(e) => e.target.value && handleLoadTemplate(e.target.value)}
+                >
+                  <option value="">-- Choose a saved template --</option>
+                  {savedTemplates.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name} ({t.folder})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
             {/* Folder Selector */}
             <div className="field-group">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 5 }}>
@@ -636,6 +706,35 @@ export default function App() {
                   placeholder="vendor@example.com"
                   value={formData.noticeEmail}
                   onChange={updateField('noticeEmail')}
+                />
+              </div>
+            </div>
+
+            <div className="field-group field-row">
+              <div>
+                <label className="field-label" htmlFor="phone">
+                  Phone no.
+                </label>
+                <input
+                  id="phone"
+                  type="tel"
+                  className="field-input"
+                  placeholder="+91 98765 43210"
+                  value={formData.phone}
+                  onChange={updateField('phone')}
+                />
+              </div>
+              <div>
+                <label className="field-label" htmlFor="panQuick">
+                  ID / PAN / GSTIN
+                </label>
+                <input
+                  id="panQuick"
+                  type="text"
+                  className="field-input"
+                  placeholder="PAN or ID number"
+                  value={formData.panNumber}
+                  onChange={updateField('panNumber')}
                 />
               </div>
             </div>
@@ -1019,6 +1118,22 @@ export default function App() {
               <div className="preview-toolbar-left">
                 <span className="preview-label">Live preview</span>
                 <span className="preview-badge">{activeMeta.badge}</span>
+                <button
+                  type="button"
+                  onClick={() => setDirectEditMode((v) => !v)}
+                  style={{
+                    padding: '4px 10px',
+                    borderRadius: 6,
+                    fontSize: 12,
+                    fontWeight: 600,
+                    border: directEditMode ? '1px solid #144d39' : '1px solid #d8d5cc',
+                    background: directEditMode ? '#144d39' : '#fff',
+                    color: directEditMode ? '#fff' : '#1a1d1a',
+                    cursor: 'pointer',
+                  }}
+                >
+                  {directEditMode ? 'Editing directly (click text)' : 'Edit text directly'}
+                </button>
                 {currentStatus === 'signed' && (
                   <span className="preview-badge" style={{ background: '#dff2e7', color: '#12382b' }}>
                     SIGNED
@@ -1068,6 +1183,9 @@ export default function App() {
                 <article
                   key={sec.id}
                   className="doc-page"
+                  contentEditable={directEditMode}
+                  suppressContentEditableWarning
+                  style={directEditMode ? { outline: '2px dashed #144d39' } : undefined}
                   ref={(el) => {
                     sectionRefs.current[sec.id] = el;
                   }}

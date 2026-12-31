@@ -90,6 +90,50 @@ app.post('/api/cleanup', async (req, res) => {
   });
 });
 
+// --- Templates ---
+app.get('/api/templates', async (req, res) => {
+  const templates = await readCollection('templates', []);
+  res.json(templates);
+});
+
+app.post('/api/templates', async (req, res) => {
+  const { name, agreementType, folder, formData } = req.body || {};
+  if (!name?.trim()) return res.status(400).json({ error: 'Template name is required' });
+  const templates = await readCollection('templates', []);
+  const tpl = {
+    id: crypto.randomUUID(),
+    name: name.trim(),
+    agreementType: agreementType || 'custom',
+    folder: folder || 'Egocentric',
+    // Preserve terms & payment config, strip vendor-specific fields
+    formData: {
+      ...(formData || {}),
+      legalName: '',
+      noticeEmail: '',
+      phone: '',
+      fullAddress: '',
+      panNumber: '',
+      gstinNumber: '',
+      regNumber: '',
+      vendorSignatory: '',
+      effectiveDate: '',
+    },
+    createdAt: new Date().toISOString(),
+  };
+  templates.push(tpl);
+  await writeCollection('templates', templates);
+  res.status(201).json(tpl);
+});
+
+app.delete('/api/templates/:id', async (req, res) => {
+  const templates = await readCollection('templates', []);
+  await writeCollection(
+    'templates',
+    templates.filter((t) => t.id !== req.params.id)
+  );
+  res.json({ ok: true });
+});
+
 // --- Folders ---
 app.get('/api/folders', async (req, res) => {
   const folders = await readCollection('folders', DEFAULT_FOLDERS);
