@@ -23,6 +23,7 @@ import {
 } from './data/contracts';
 import { exportContractToWord } from './utils/exportDocx';
 import SignPortal from './components/SignPortal';
+import RfqPortal from './components/RfqPortal';
 import SettingsModal from './components/SettingsModal';
 import ProjectsModal from './components/ProjectsModal';
 
@@ -81,10 +82,14 @@ function RenderPart({ part }) {
 }
 
 export default function App() {
-  // Check if we are on the public vendor signing route /sign/:token
+  // Check if we are on the public vendor signing route /sign/:token or /rfq/:token
   const pathMatch = window.location.pathname.match(/^\/sign\/([a-zA-Z0-9]+)$/);
   if (pathMatch) {
     return <SignPortal token={pathMatch[1]} />;
+  }
+  const rfqMatch = window.location.pathname.match(/^\/rfq\/([a-zA-Z0-9]+)$/);
+  if (rfqMatch) {
+    return <RfqPortal token={rfqMatch[1]} />;
   }
 
   const [agreementType, setAgreementType] = useState('nda');

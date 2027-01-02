@@ -7,6 +7,12 @@ export default function ProjectsModal({ folders, onClose, onSelectVendorForContr
   const [title, setTitle] = useState('');
   const [folder, setFolder] = useState(folders[0] || 'Egocentric');
   const [projectType, setProjectType] = useState('OTS Dataset');
+  const [quantityHours, setQuantityHours] = useState('400000');
+  const [dataRequirements, setDataRequirements] = useState('');
+  const [termsAndConditions, setTermsAndConditions] = useState('');
+  const [sendEmails, setSendEmails] = useState('');
+  const [sendingRfqFor, setSendingRfqFor] = useState(null);
+  const [rfqLinkResult, setRfqLinkResult] = useState(null);
 
   const [activeProjectId, setActiveProjectId] = useState(null);
   const [vendorName, setVendorName] = useState('');
@@ -30,12 +36,35 @@ export default function ProjectsModal({ folders, onClose, onSelectVendorForContr
     const res = await fetch('/api/projects', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ clientName, title, folder, projectType }),
+      body: JSON.stringify({
+        clientName,
+        title,
+        folder,
+        projectType,
+        quantityHours,
+        dataRequirements,
+        termsAndConditions,
+      }),
     });
     if (res.ok) {
       setClientName('');
       setTitle('');
+      setDataRequirements('');
+      setTermsAndConditions('');
       loadProjects();
+    }
+  };
+
+  const handleSendRfq = async (projectId) => {
+    const res = await fetch(`/api/projects/${projectId}/send-rfq`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ emails: sendEmails }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      setRfqLinkResult(data);
+      setSendEmails('');
     }
   };
 
@@ -79,7 +108,7 @@ export default function ProjectsModal({ folders, onClose, onSelectVendorForContr
               <input type="text" className="field-input" value={clientName} onChange={(e) => setClientName(e.target.value)} placeholder="Client / Partner" />
             </div>
           </div>
-          <div className="field-row" style={{ gridTemplateColumns: '1fr 1fr auto', alignItems: 'end' }}>
+          <div className="field-row" style={{ gridTemplateColumns: '1fr 1fr 1fr', marginBottom: 8 }}>
             <div>
               <label className="field-label">Project Type (sets RFQ / RFP)</label>
               <select className="field-select" value={projectType} onChange={(e) => setProjectType(e.target.value)}>
@@ -89,15 +118,29 @@ export default function ProjectsModal({ folders, onClose, onSelectVendorForContr
               </select>
             </div>
             <div>
+              <label className="field-label">Quantity (Approved Rec Hours)</label>
+              <input type="number" className="field-input" value={quantityHours} onChange={(e) => setQuantityHours(e.target.value)} placeholder="e.g. 400000" />
+            </div>
+            <div>
               <label className="field-label">Folder</label>
               <select className="field-select" value={folder} onChange={(e) => setFolder(e.target.value)}>
                 {folders.map((f) => <option key={f} value={f}>{f}</option>)}
               </select>
             </div>
-            <button type="submit" className="btn-primary" style={{ height: 36, display: 'flex', alignItems: 'center', gap: 4 }}>
-              <Plus size={14} /> Create
-            </button>
           </div>
+          <div className="field-row" style={{ gridTemplateColumns: '1fr 1fr', marginBottom: 8 }}>
+            <div>
+              <label className="field-label">Data Requirements (what we are looking for)</label>
+              <textarea className="field-textarea" style={{ minHeight: 54 }} value={dataRequirements} onChange={(e) => setDataRequirements(e.target.value)} placeholder="e.g. 720p+ first-person video, 30fps, original audio..." />
+            </div>
+            <div>
+              <label className="field-label">Terms &amp; Conditions</label>
+              <textarea className="field-textarea" style={{ minHeight: 54 }} value={termsAndConditions} onChange={(e) => setTermsAndConditions(e.target.value)} placeholder="e.g. Non-exclusive commercial rights, 15-day QC..." />
+            </div>
+          </div>
+          <button type="submit" className="btn-primary" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+            <Plus size={14} /> Create Project
+          </button>
         </form>
 
         {projects.length === 0 ? (
@@ -114,15 +157,46 @@ export default function ProjectsModal({ folders, onClose, onSelectVendorForContr
                     </span>
                     <strong>{p.title}</strong> {p.clientName && <span style={{ color: '#5c615c', fontSize: 13 }}>• {p.clientName}</span>}
                   </div>
-                  <button
-                    type="button"
-                    className="btn-outline"
-                    style={{ padding: '4px 10px', fontSize: 12 }}
-                    onClick={() => setActiveProjectId(activeProjectId === p.id ? null : p.id)}
-                  >
-                    + Add {p.releaseType === 'RFP' ? 'RFP Proposal' : 'RFQ Quote'}
-                  </button>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button
+                      type="button"
+                      className="btn-outline"
+                      style={{ padding: '4px 10px', fontSize: 12 }}
+                      onClick={() => setSendingRfqFor(sendingRfqFor === p.id ? null : p.id)}
+                    >
+                      Send {p.releaseType || 'RFQ'} to Vendors
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-outline"
+                      style={{ padding: '4px 10px', fontSize: 12 }}
+                      onClick={() => setActiveProjectId(activeProjectId === p.id ? null : p.id)}
+                    >
+                      + Add {p.releaseType === 'RFP' ? 'RFP Proposal' : 'RFQ Quote'}
+                    </button>
+                  </div>
                 </div>
+
+                {sendingRfqFor === p.id && (
+                  <div style={{ background: '#edf7f1', padding: 10, borderRadius: 6, marginBottom: 10, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                    <input
+                      type="text"
+                      className="field-input"
+                      style={{ flex: 1, minWidth: 220 }}
+                      placeholder="Vendor emails (comma-separated) or leave blank to get link"
+                      value={sendEmails}
+                      onChange={(e) => setSendEmails(e.target.value)}
+                    />
+                    <button type="button" className="btn-primary" style={{ padding: '7px 12px' }} onClick={() => handleSendRfq(p.id)}>
+                      Send / Get Link
+                    </button>
+                    {rfqLinkResult && (
+                      <div style={{ width: '100%', fontSize: 12, color: '#12382b' }}>
+                        Link: <code>{rfqLinkResult.rfqUrl}</code> (Emailed: {rfqLinkResult.sentCount}/{rfqLinkResult.totalEmails})
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {activeProjectId === p.id && (
                   <div style={{ background: '#f7f6f2', padding: 10, borderRadius: 6, marginBottom: 10, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'end' }}>

@@ -158,7 +158,7 @@ app.get('/api/projects', async (req, res) => {
 });
 
 app.post('/api/projects', async (req, res) => {
-  const { clientName, title, folder, projectType } = req.body || {};
+  const { clientName, title, folder, projectType, dataRequirements, quantityHours, termsAndConditions } = req.body || {};
   if (!title?.trim()) return res.status(400).json({ error: 'Project title is required' });
   const projects = await readCollection('projects', []);
   const year = new Date().getFullYear();
@@ -173,12 +173,108 @@ app.post('/api/projects', async (req, res) => {
     folder: folder || 'Egocentric',
     projectType: pType,
     releaseType,
+    dataRequirements: (dataRequirements || '').trim(),
+    quantityHours: Number(quantityHours) || 0,
+    termsAndConditions: (termsAndConditions || '').trim(),
+    rfqToken: crypto.randomBytes(16).toString('hex'),
     rfqs: [],
     createdAt: new Date().toISOString(),
   };
   projects.push(project);
   await writeCollection('projects', projects);
   res.status(201).json(project);
+});
+
+// Send RFQ / RFP link to vendor emails
+app.post('/api/projects/:id/send-rfq', async (req, res) => {
+  const { emails } = req.body || {};
+  const projects = await readCollection('projects', []);
+  const idx = projects.findIndex((p) => p.id === req.params.id);
+  if (idx === -1) return res.status(404).json({ error: 'Project not found' });
+
+  const project = projects[idx];
+  if (!project.rfqToken) {
+    project.rfqToken = crypto.randomBytes(16).toString('hex');
+    projects[idx] = project;
+    await writeCollection('projects', projects);
+  }
+
+  const appUrl = process.env.APP_URL || `${req.protocol}://${req.get('host')}`;
+  const rfqUrl = `${appUrl}/rfq/${project.rfqToken}`;
+  const emailList = (Array.isArray(emails) ? emails : String(emails || '').split(','))
+    .map((e) => e.trim())
+    .filter(Boolean);
+
+  let sentCount = 0;
+  const transporter = getTransporter();
+  if (transporter && emailList.length > 0) {
+    for (const to of emailList) {
+      try {
+        await transporter.sendMail({
+          from: process.env.SMTP_FROM || process.env.SMTP_USER,
+          to,
+          subject: `${project.releaseType || 'RFQ'} Invitation: ${project.title} (${project.projectId}) — Vijetha Softwares`,
+          html: `
+            <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #1a1d1a;">
+              <div style="background: #12382b; color: #fff; padding: 18px 24px; border-radius: 8px 8px 0 0;">
+                <h2 style="margin: 0; font-size: 18px;">Vijetha Softwares — ${project.releaseType || 'RFQ'}</h2>
+              </div>
+              <div style="border: 1px solid #e5e3dc; border-top: none; padding: 24px; border-radius: 0 0 8px 8px;">
+                <p>You are invited to submit your quote/proposal for <strong>${project.title}</strong> (${project.projectId}).</p>
+                <p><strong>Project Type:</strong> ${project.projectType}<br/>
+                <strong>Quantity:</strong> ${project.quantityHours || 'As specified'} Approved Recording Hours</p>
+                <p style="margin: 24px 0;">
+                  <a href="${rfqUrl}" style="background: #144d39; color: #ffffff; padding: 12px 22px; text-decoration: none; border-radius: 6px; font-weight: 600; display: inline-block;">
+                    View ${project.releaseType || 'RFQ'} &amp; Submit Quote
+                  </a>
+                </p>
+                <p style="font-size: 12px; color: #5c615c;">Or copy this link:<br/>${rfqUrl}</p>
+              </div>
+            </div>
+          `,
+        });
+        sentCount++;
+      } catch (err) {
+        console.error('RFQ email failed for', to, err.message);
+      }
+    }
+  }
+
+  res.json({ rfqUrl, sentCount, totalEmails: emailList.length });
+});
+
+// Public RFQ / RFP portal GET
+app.get('/api/rfq/:token', async (req, res) => {
+  const projects = await readCollection('projects', []);
+  const project = projects.find((p) => p.rfqToken === req.params.token);
+  if (!project) return res.status(404).json({ error: 'Invalid or expired RFQ/RFP link' });
+  res.json(project);
+});
+
+// Public RFQ / RFP portal POST (vendor submits quote)
+app.post('/api/rfq/:token', async (req, res) => {
+  const { vendorName, vendorPhone, vendorEmail, quotedRate, notes } = req.body || {};
+  if (!vendorName?.trim() || !vendorEmail?.trim() || !quotedRate) {
+    return res.status(400).json({ error: 'Vendor name, email, and quoted price are required' });
+  }
+  const projects = await readCollection('projects', []);
+  const idx = projects.findIndex((p) => p.rfqToken === req.params.token);
+  if (idx === -1) return res.status(404).json({ error: 'Invalid or expired RFQ/RFP link' });
+
+  const rfq = {
+    id: crypto.randomUUID(),
+    vendorName: vendorName.trim(),
+    vendorPhone: (vendorPhone || '').trim(),
+    vendorEmail: vendorEmail.trim(),
+    quotedRate: Number(quotedRate),
+    notes: (notes || '').trim(),
+    status: 'Quote Received',
+    createdAt: new Date().toISOString(),
+  };
+  projects[idx].rfqs = projects[idx].rfqs || [];
+  projects[idx].rfqs.push(rfq);
+  await writeCollection('projects', projects);
+  res.status(201).json({ ok: true, rfq });
 });
 
 app.post('/api/projects/:id/rfq', async (req, res) => {
