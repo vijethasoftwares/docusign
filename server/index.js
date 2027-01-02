@@ -158,17 +158,21 @@ app.get('/api/projects', async (req, res) => {
 });
 
 app.post('/api/projects', async (req, res) => {
-  const { clientName, title, folder } = req.body || {};
+  const { clientName, title, folder, projectType } = req.body || {};
   if (!title?.trim()) return res.status(400).json({ error: 'Project title is required' });
   const projects = await readCollection('projects', []);
   const year = new Date().getFullYear();
   const seq = String(projects.length + 1).padStart(3, '0');
+  const pType = projectType || 'OTS Dataset';
+  const releaseType = pType === 'OTS Dataset' ? 'RFQ' : 'RFP';
   const project = {
     id: crypto.randomUUID(),
     projectId: `PRJ-${year}-${seq}`,
     clientName: (clientName || '').trim(),
     title: title.trim(),
     folder: folder || 'Egocentric',
+    projectType: pType,
+    releaseType,
     rfqs: [],
     createdAt: new Date().toISOString(),
   };

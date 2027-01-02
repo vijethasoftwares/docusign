@@ -6,6 +6,7 @@ export default function ProjectsModal({ folders, onClose, onSelectVendorForContr
   const [clientName, setClientName] = useState('');
   const [title, setTitle] = useState('');
   const [folder, setFolder] = useState(folders[0] || 'Egocentric');
+  const [projectType, setProjectType] = useState('OTS Dataset');
 
   const [activeProjectId, setActiveProjectId] = useState(null);
   const [vendorName, setVendorName] = useState('');
@@ -29,7 +30,7 @@ export default function ProjectsModal({ folders, onClose, onSelectVendorForContr
     const res = await fetch('/api/projects', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ clientName, title, folder }),
+      body: JSON.stringify({ clientName, title, folder, projectType }),
     });
     if (res.ok) {
       setClientName('');
@@ -58,15 +59,17 @@ export default function ProjectsModal({ folders, onClose, onSelectVendorForContr
     <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
       <div className="form-card" style={{ width: '100%', maxWidth: 720, maxHeight: '90vh', overflowY: 'auto' }}>
         <div className="form-section-header">
-          <h2 className="form-section-title">Projects &amp; Vendor RFQs</h2>
+          <h2 className="form-section-title">Projects, RFQs &amp; RFPs</h2>
           <button type="button" onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer' }}>
             <X size={18} />
           </button>
         </div>
 
         <form onSubmit={createProject} style={{ background: '#f7f6f2', padding: 14, borderRadius: 8, marginBottom: 18 }}>
-          <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8 }}>Create New Project (Auto-generates Project ID)</div>
-          <div className="field-row" style={{ gridTemplateColumns: '1fr 1fr 140px auto', alignItems: 'end' }}>
+          <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8 }}>
+            Create New Project (OTS Dataset → RFQ | Live Audio / Egocentric → RFP)
+          </div>
+          <div className="field-row" style={{ gridTemplateColumns: '1fr 1fr', marginBottom: 8 }}>
             <div>
               <label className="field-label">Project Title *</label>
               <input type="text" className="field-input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Q1 Egocentric Capture" required />
@@ -74,6 +77,16 @@ export default function ProjectsModal({ folders, onClose, onSelectVendorForContr
             <div>
               <label className="field-label">Client Name</label>
               <input type="text" className="field-input" value={clientName} onChange={(e) => setClientName(e.target.value)} placeholder="Client / Partner" />
+            </div>
+          </div>
+          <div className="field-row" style={{ gridTemplateColumns: '1fr 1fr auto', alignItems: 'end' }}>
+            <div>
+              <label className="field-label">Project Type (sets RFQ / RFP)</label>
+              <select className="field-select" value={projectType} onChange={(e) => setProjectType(e.target.value)}>
+                <option value="OTS Dataset">OTS Dataset (RFQ)</option>
+                <option value="Live Audio Collection">Live Audio Collection (RFP)</option>
+                <option value="Egocentric">Egocentric (RFP)</option>
+              </select>
             </div>
             <div>
               <label className="field-label">Folder</label>
@@ -95,7 +108,10 @@ export default function ProjectsModal({ folders, onClose, onSelectVendorForContr
               <div key={p.id} style={{ border: '1px solid #e5e3dc', borderRadius: 8, padding: 14 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
                   <div>
-                    <span className="preview-badge" style={{ marginRight: 8 }}>{p.projectId}</span>
+                    <span className="preview-badge" style={{ marginRight: 6 }}>{p.projectId}</span>
+                    <span className="preview-badge" style={{ marginRight: 8, background: '#e6f0ec', color: '#144d39' }}>
+                      {p.releaseType || 'RFQ'}
+                    </span>
                     <strong>{p.title}</strong> {p.clientName && <span style={{ color: '#5c615c', fontSize: 13 }}>• {p.clientName}</span>}
                   </div>
                   <button
@@ -104,7 +120,7 @@ export default function ProjectsModal({ folders, onClose, onSelectVendorForContr
                     style={{ padding: '4px 10px', fontSize: 12 }}
                     onClick={() => setActiveProjectId(activeProjectId === p.id ? null : p.id)}
                   >
-                    + Add Vendor Quote
+                    + Add {p.releaseType === 'RFP' ? 'RFP Proposal' : 'RFQ Quote'}
                   </button>
                 </div>
 
